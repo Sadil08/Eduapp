@@ -58,6 +58,25 @@ public class SchoolPaperAttempt {
     @Column(name = "teacher_reviewed_at")
     private LocalDateTime teacherReviewedAt;
 
+    // AI marking of free-text answers: PENDING -> COMPLETED | FAILED (null = legacy / not applicable).
+    @Column(name = "ai_marking_status", length = 20)
+    private String aiMarkingStatus;
+
+    @Column(name = "ai_marking_error", columnDefinition = "TEXT")
+    private String aiMarkingError;
+
+    @Column(name = "ai_marking_tries", nullable = false)
+    private int aiMarkingTries = 0;
+
+    @Column(name = "ai_marking_last_at")
+    private LocalDateTime aiMarkingLastAt;
+
+    @Column(name = "ai_flagged", nullable = false)
+    private boolean aiFlagged = false;
+
+    @Column(name = "ai_overall_feedback", columnDefinition = "TEXT")
+    private String aiOverallFeedback;
+
     public SchoolPaperAttempt() {
     }
 
@@ -172,4 +191,17 @@ public class SchoolPaperAttempt {
     public void setTeacherReviewedAt(LocalDateTime teacherReviewedAt) {
         this.teacherReviewedAt = teacherReviewedAt;
     }
+
+    public String getAiMarkingStatus() { return aiMarkingStatus; }
+    public void setAiMarkingStatus(String aiMarkingStatus) { this.aiMarkingStatus = aiMarkingStatus; }
+    public String getAiMarkingError() { return aiMarkingError; }
+    public void setAiMarkingError(String aiMarkingError) { this.aiMarkingError = aiMarkingError; }
+    public String getAiOverallFeedback() { return aiOverallFeedback; }
+    public void setAiOverallFeedback(String aiOverallFeedback) { this.aiOverallFeedback = aiOverallFeedback; }
+    public int getAiMarkingTries() { return aiMarkingTries; }
+    public void setAiMarkingTries(int aiMarkingTries) { this.aiMarkingTries = aiMarkingTries; }
+    public LocalDateTime getAiMarkingLastAt() { return aiMarkingLastAt; }
+    public void setAiMarkingLastAt(LocalDateTime aiMarkingLastAt) { this.aiMarkingLastAt = aiMarkingLastAt; }
+    public boolean isAiFlagged() { return aiFlagged; }
+    public void setAiFlagged(boolean aiFlagged) { this.aiFlagged = aiFlagged; }
 }

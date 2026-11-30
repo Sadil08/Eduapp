@@ -9,6 +9,8 @@ public class AddSchoolQuestionRequest {
     // enforces that at least one of text/imageUrl is present.
     private String text;
     private QuestionType type;
+    @jakarta.validation.constraints.Min(value = 1, message = "Marks must be at least 1")
+    @jakarta.validation.constraints.Max(value = 1000, message = "Marks must be at most 1000")
     private Integer marks;
     private String correctAnswerText;
     private String imageUrl;            // optional: image of the question itself

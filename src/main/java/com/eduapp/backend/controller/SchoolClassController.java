@@ -40,9 +40,16 @@ public class SchoolClassController {
     }
 
     @PostMapping
-    public ResponseEntity<SchoolClassDto> create(@Valid @RequestBody SchoolClassDto req) {
+    public ResponseEntity<SchoolClassDto> create(@Valid @RequestBody SchoolClassDto req,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal
+            com.eduapp.backend.security.AuthenticatedUser caller) {
+        // A teacher who creates a class teaches it (and a client-supplied teacherId is ignored for
+        // teachers); a school admin may name the teacher. Without this the creator got 403 on their own class.
+        Long teacherId = (caller != null && caller.getRole() == com.eduapp.backend.model.Role.TEACHER)
+                ? caller.getUserId()
+                : req.getTeacherId();
         return ResponseEntity.ok(SchoolClassDto.from(
-                service.create(req.getTeacherId(), req.getName(), req.getSubject(), req.getYearGroup())));
+                service.create(teacherId, req.getName(), req.getSubject(), req.getYearGroup())));
     }
 
     // BT-4.6: only a SCHOOL_ADMIN manages the teacher roster of a class.

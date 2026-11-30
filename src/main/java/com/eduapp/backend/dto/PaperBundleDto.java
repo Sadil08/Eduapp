@@ -11,6 +11,8 @@ public class PaperBundleDto {
     @NotBlank(message = "Bundle name is required")
     private String name;
     private String description;
+    @jakarta.validation.constraints.DecimalMin(value = "0.00", message = "Price cannot be negative")
+    @jakarta.validation.constraints.Digits(integer = 8, fraction = 2, message = "Price must have at most 2 decimals")
     private BigDecimal price;
     private PaperType type;
     private Long examTypeId;

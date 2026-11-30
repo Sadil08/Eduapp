@@ -85,24 +85,21 @@ public class PaperBundleController {
         return ResponseEntity.ok(result);
     }
 
-    // Handles GET request to retrieve bundle details, requires purchase
+    // Bundle detail. Public: anyone (even logged out) gets a preview (bundle info + paper titles, no
+    // video links); owners get the full detail. Questions and mark schemes are never part of this DTO.
     @GetMapping("/{id}")
     public ResponseEntity<com.eduapp.backend.dto.PaperBundleDetailDto> getBundleDetails(@PathVariable Long id,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            logger.warn("Missing or malformed Authorization header");
-            return ResponseEntity.badRequest().build();
+        Long userId = null;
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            try {
+                userId = jwtUtil.extractUserId(authHeader.substring(7));
+            } catch (RuntimeException e) {
+                userId = null; // invalid token: treat as anonymous (the JWT filter already ignored it)
+            }
         }
-        String token = authHeader.substring(7);
-        Long userId = jwtUtil.extractUserId(token);
-        logger.info("Fetching bundle details for ID: {} by user ID: {}", id, userId);
-
-        logger.info("Received request to get bundle details for ID: {}", id);
         try {
-            com.eduapp.backend.dto.PaperBundleDetailDto dto = paperBundleService.getBundleDetails(id, userId);
-            return ResponseEntity.ok(dto);
-        } catch (SecurityException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            return ResponseEntity.ok(paperBundleService.getBundleDetails(id, userId));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.notFound().build();
         }

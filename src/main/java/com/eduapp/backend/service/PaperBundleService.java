@@ -117,15 +117,15 @@ public class PaperBundleService {
         PaperBundle bundle = paperBundleRepository.findById(bundleId)
                 .orElseThrow(() -> new IllegalArgumentException("Paper bundle not found"));
 
-        // Check access
-        boolean hasAccess = studentBundleAccessRepository.existsByStudentIdAndBundleId(userId, bundleId);
+        boolean hasAccess = userId != null
+                && studentBundleAccessRepository.existsByStudentIdAndBundleId(userId, bundleId);
 
-        if (!hasAccess) {
-            logger.warn("User {} denied access to bundle {}", userId, bundleId);
-            throw new SecurityException("Access denied: Bundle not purchased");
+        PaperBundleDetailDto dto = paperBundleMapper.toDetailDto(bundle);
+        if (!hasAccess && dto.getPapers() != null) {
+            // Preview for non-owners: paper titles/marks only; explanation video links are paid content.
+            dto.getPapers().forEach(p -> p.setVideoUrl(null));
         }
-
-        return paperBundleMapper.toDetailDto(bundle);
+        return dto;
     }
 
     /**

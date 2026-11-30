@@ -42,6 +42,13 @@ public class SchoolAttemptReviewController {
         return ResponseEntity.ok(attemptService.listAnswersForReview(id));
     }
 
+    /** Re-run AI marking: resumes from saved progress by default; {@code ?full=true} re-marks everything. */
+    @PostMapping("/{id}/ai-mark")
+    public ResponseEntity<SchoolAttemptDto> retryAiMarking(@PathVariable Long id,
+            @RequestParam(defaultValue = "false") boolean full) {
+        return ResponseEntity.ok(SchoolAttemptDto.from(attemptService.retryAiMarking(id, full)));
+    }
+
     @PostMapping("/{id}/override")
     public ResponseEntity<SchoolAttemptDto> override(@PathVariable Long id, @Valid @RequestBody OverrideMarkRequest req) {
         return ResponseEntity.ok(SchoolAttemptDto.from(

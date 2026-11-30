@@ -1,5 +1,6 @@
 package com.eduapp.backend.service;
 
+import com.eduapp.backend.exception.BadRequestException;
 import com.eduapp.backend.dto.StudentAnswerResultDto;
 import com.eduapp.backend.dto.StudentAttemptResultDto;
 import com.eduapp.backend.dto.StudentResultOptionDto;
@@ -35,6 +36,8 @@ public class SchoolAttemptService {
     private final com.eduapp.backend.repository.QuestionOptionRepository optionRepository;
     private final FileStorageService fileStorageService;
     private final AIService aiService;
+    private final SchoolMarkingPersistenceService markingPersistence;
+    private final SchoolMarkingService markingService;
 
     public SchoolAttemptService(SchoolPaperRepository paperRepository,
             SchoolPaperAttemptRepository attemptRepository,
@@ -43,7 +46,9 @@ public class SchoolAttemptService {
             QuestionRepository questionRepository,
             com.eduapp.backend.repository.QuestionOptionRepository optionRepository,
             FileStorageService fileStorageService,
-            AIService aiService) {
+            AIService aiService,
+            SchoolMarkingPersistenceService markingPersistence,
+            SchoolMarkingService markingService) {
         this.paperRepository = paperRepository;
         this.attemptRepository = attemptRepository;
         this.answerRepository = answerRepository;
@@ -52,6 +57,8 @@ public class SchoolAttemptService {
         this.optionRepository = optionRepository;
         this.fileStorageService = fileStorageService;
         this.aiService = aiService;
+        this.markingPersistence = markingPersistence;
+        this.markingService = markingService;
     }
 
     private Long requireTenant() {
@@ -77,10 +84,6 @@ public class SchoolAttemptService {
         SchoolPaper paper = paperRepository.findByIdAndSchoolId(paperId, schoolId)
                 .orElseThrow(() -> new IllegalArgumentException("Paper not found"));
 
-        if (!paper.isOpenForAttempts(java.time.Instant.now())) {
-            // Covers: not ASSIGNED, before the window opens, or after it closes.
-            throw new IllegalStateException("This paper is not open for attempts right now");
-        }
         // BT-9.5: attempts require an ACTIVE (teacher-approved) enrolment.
         if (paper.getClassId() == null
                 || !enrolmentRepository.existsByClassIdAndStudentIdAndStatus(
@@ -89,15 +92,19 @@ public class SchoolAttemptService {
                     "Your enrolment in this class is not active yet");
         }
 
-        return attemptRepository.findBySchoolPaperIdAndStudentId(paperId, studentId)
-                .map(existing -> {
-                    if (existing.getStatus() != AttemptStatus.IN_PROGRESS) {
-                        throw new IllegalStateException("You have already submitted this paper");
-                    }
-                    return existing;
-                })
-                .orElseGet(() -> attemptRepository.save(
-                        new SchoolPaperAttempt(schoolId, studentId, paperId, paper.getClassId())));
+        var existing = attemptRepository.findBySchoolPaperIdAndStudentId(paperId, studentId);
+        // An already-submitted attempt is returned as-is (status SUBMITTED), even after the exam window
+        // has closed, so the student can see "submitted" / their released results. answer() and submit()
+        // still refuse to change anything once the attempt is no longer IN_PROGRESS.
+        if (existing.isPresent() && existing.get().getStatus() != AttemptStatus.IN_PROGRESS) {
+            return existing.get();
+        }
+        if (!paper.isOpenForAttempts(java.time.Instant.now())) {
+            // Covers: not ASSIGNED, before the window opens, or after it closes.
+            throw new BadRequestException("This paper is not open for attempts right now");
+        }
+        return existing.orElseGet(() -> attemptRepository.save(
+                new SchoolPaperAttempt(schoolId, studentId, paperId, paper.getClassId())));
     }
 
     @Transactional
@@ -105,7 +112,7 @@ public class SchoolAttemptService {
             String answerText, Long selectedOptionId) {
         SchoolPaperAttempt attempt = requireOwnAttempt(attemptId, studentId);
         if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
-            throw new IllegalStateException("Attempt is no longer in progress");
+            throw new BadRequestException("Attempt is no longer in progress");
         }
         Question q = questionRepository.findById(questionId)
                 .orElseThrow(() -> new IllegalArgumentException("Question not found"));
@@ -143,7 +150,7 @@ public class SchoolAttemptService {
             org.springframework.web.multipart.MultipartFile file) {
         SchoolPaperAttempt attempt = requireOwnAttempt(attemptId, studentId);
         if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
-            throw new IllegalStateException("Attempt is no longer in progress");
+            throw new BadRequestException("Attempt is no longer in progress");
         }
         Question q = questionRepository.findById(questionId)
                 .orElseThrow(() -> new IllegalArgumentException("Question not found"));
@@ -170,7 +177,7 @@ public class SchoolAttemptService {
     public SchoolPaperAttempt submit(Long studentId, Long attemptId) {
         SchoolPaperAttempt attempt = requireOwnAttempt(attemptId, studentId);
         if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
-            throw new IllegalStateException("Attempt already submitted");
+            throw new BadRequestException("Attempt already submitted");
         }
         int aiTotal = 0;
         for (SchoolStudentAnswer ans : answerRepository.findByAttemptId(attemptId)) {
@@ -187,10 +194,69 @@ public class SchoolAttemptService {
         attempt.setCompletedAt(now);
         attempt.setTimeTakenMinutes((int) Duration.between(attempt.getStartedAt(), now).toMinutes());
         attempt.setStatus(AttemptStatus.SUBMITTED);
-        return attemptRepository.save(attempt);
+        // Free-text answers are marked by the AI after this transaction commits (never inside it).
+        boolean needsAi = markingPersistence.needsAiMarking(attempt.getSchoolPaperId());
+        attempt.setAiMarkingStatus(needsAi ? SchoolMarkingPersistenceService.PENDING
+                : SchoolMarkingPersistenceService.COMPLETED);
+        SchoolPaperAttempt saved = attemptRepository.save(attempt);
+        if (needsAi) {
+            dispatchAiMarkingAfterCommit(saved.getId(), saved.getSchoolId());
+        }
+        return saved;
     }
 
-    /** Rule-based MCQ marking (deterministic). Extended answers are left for the AI pipeline. */
+    private void dispatchAiMarkingAfterCommit(Long attemptId, Long schoolId) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            markingService.markAttempt(attemptId, schoolId);
+                        }
+                    });
+        } else {
+            markingService.markAttempt(attemptId, schoolId);
+        }
+    }
+
+    /** Hard cap on teacher-triggered AI runs per attempt (automatic retries have their own, lower cap). */
+    private static final int MAX_TOTAL_AI_RUNS = 10;
+    private static final long RETRY_COOLDOWN_SECONDS = 30;
+
+    /**
+     * Teacher: re-run AI marking. By default it RESUMES from the saved checkpoints (only unmarked questions
+     * cost tokens); {@code full=true} discards them and re-marks everything. Bounded: not while a run is
+     * active, not within the cooldown after a successful run, and never beyond {@link #MAX_TOTAL_AI_RUNS} runs per attempt.
+     */
+    @Transactional
+    public SchoolPaperAttempt retryAiMarking(Long attemptId, boolean full) {
+        SchoolPaperAttempt attempt = attemptRepository.findByIdAndSchoolId(attemptId, requireTenant())
+                .orElseThrow(() -> new IllegalArgumentException("Attempt not found in this school"));
+        if (attempt.getStatus() == AttemptStatus.IN_PROGRESS) {
+            throw new BadRequestException("The student has not submitted this attempt yet");
+        }
+        if (!markingPersistence.needsAiMarking(attempt.getSchoolPaperId())) {
+            throw new BadRequestException("This paper has no free-text questions to mark");
+        }
+        LocalDateTime last = attempt.getAiMarkingLastAt();
+        boolean active = SchoolMarkingPersistenceService.RUNNING.equals(attempt.getAiMarkingStatus())
+                && last != null && last.isAfter(LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(10));
+        if (active) {
+            throw new BadRequestException("AI marking is already running for this attempt");
+        }
+        if (!SchoolMarkingPersistenceService.FAILED.equals(attempt.getAiMarkingStatus())
+                && last != null && last.isAfter(LocalDateTime.now(java.time.ZoneOffset.UTC).minusSeconds(RETRY_COOLDOWN_SECONDS))) {
+            throw new BadRequestException("Please wait a moment before retrying AI marking");
+        }
+        if (attempt.getAiMarkingTries() >= MAX_TOTAL_AI_RUNS) {
+            throw new BadRequestException("AI marking has been run too many times for this attempt; mark it manually with an override");
+        }
+        markingPersistence.markPending(attemptId, attempt.getSchoolId(), full);
+        dispatchAiMarkingAfterCommit(attempt.getId(), attempt.getSchoolId());
+        return attemptRepository.findByIdAndSchoolId(attemptId, attempt.getSchoolId()).orElse(attempt);
+    }
+
+    /** Rule-based MCQ marking (deterministic). Extended answers are AI-marked after commit (see submit). */
     private Integer markAnswer(Question q, SchoolStudentAnswer ans) {
         if (q == null) {
             return null;
@@ -242,7 +308,7 @@ public class SchoolAttemptService {
     @Transactional
     public SchoolPaperAttempt teacherOverride(Long attemptId, Integer overrideMark, String note) {
         if (note == null || note.isBlank()) {
-            throw new IllegalArgumentException("A justification note is required to override a mark");
+            throw new BadRequestException("A justification note is required to override a mark");
         }
         SchoolPaperAttempt attempt = attemptRepository.findByIdAndSchoolId(attemptId, requireTenant())
                 .orElseThrow(() -> new IllegalArgumentException("Attempt not found in this school"));
@@ -281,8 +347,10 @@ public class SchoolAttemptService {
         List<Question> questions = questionRepository.findBySchoolPaperId(attempt.getSchoolPaperId());
         dto.setTotalMarks(questions.stream().mapToInt(q -> q.getMarks() != null ? q.getMarks() : 0).sum());
 
-        if (!released) {
-            return dto; // withhold the breakdown (and marking scheme) until release
+        boolean markingDone = attempt.getTeacherOverrideMark() != null || attempt.getAiMarkingStatus() == null
+                || SchoolMarkingPersistenceService.COMPLETED.equals(attempt.getAiMarkingStatus());
+        if (!released || !markingDone) {
+            return dto; // withhold the breakdown (and marking scheme) until released AND fully marked (no partial scores)
         }
 
         Map<Long, SchoolStudentAnswer> ansByQ = answerRepository.findByAttemptId(attemptId).stream()

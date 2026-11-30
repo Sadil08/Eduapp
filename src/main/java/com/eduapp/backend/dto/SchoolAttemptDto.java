@@ -21,6 +21,10 @@ public class SchoolAttemptDto {
     private LocalDateTime teacherReviewedAt;
     private Integer timeTakenMinutes;
     private Instant startedAt;
+    private String aiMarkingStatus;
+    private String aiMarkingError;
+    private String aiOverallFeedback;
+    private boolean aiFlagged;
 
     public static SchoolAttemptDto from(SchoolPaperAttempt a) {
         SchoolAttemptDto d = new SchoolAttemptDto();
@@ -35,6 +39,10 @@ public class SchoolAttemptDto {
         d.effectiveMark = a.getEffectiveMark();
         d.teacherReviewedAt = a.getTeacherReviewedAt();
         d.timeTakenMinutes = a.getTimeTakenMinutes();
+        d.aiMarkingStatus = a.getAiMarkingStatus();
+        d.aiMarkingError = a.getAiMarkingError();
+        d.aiOverallFeedback = a.getAiOverallFeedback();
+        d.aiFlagged = a.isAiFlagged();
         return d;
     }
 
@@ -61,4 +69,8 @@ public class SchoolAttemptDto {
     public LocalDateTime getTeacherReviewedAt() { return teacherReviewedAt; }
     public Integer getTimeTakenMinutes() { return timeTakenMinutes; }
     public Instant getStartedAt() { return startedAt; }
+    public String getAiMarkingStatus() { return aiMarkingStatus; }
+    public String getAiMarkingError() { return aiMarkingError; }
+    public String getAiOverallFeedback() { return aiOverallFeedback; }
+    public boolean isAiFlagged() { return aiFlagged; }
 }

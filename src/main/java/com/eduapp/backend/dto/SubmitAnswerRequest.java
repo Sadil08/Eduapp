@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotNull;
 public class SubmitAnswerRequest {
     @NotNull(message = "questionId is required")
     private Long questionId;
+    @jakarta.validation.constraints.Size(max = 8000, message = "Answer is too long (max 8000 characters)")
     private String answerText;
     private Long selectedOptionId; // set for MCQ questions instead of answerText
 

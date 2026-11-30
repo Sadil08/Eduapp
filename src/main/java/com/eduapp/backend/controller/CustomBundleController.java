@@ -159,7 +159,10 @@ public class CustomBundleController {
 
     // DTOs
     public static class CreateBundleRequest {
+        @jakarta.validation.constraints.NotBlank(message = "Name is required")
+        @jakarta.validation.constraints.Size(max = 100, message = "Name must be at most 100 characters")
         private String name;
+        @jakarta.validation.constraints.Size(max = 1000, message = "Description must be at most 1000 characters")
         private String description;
 
         public String getName() {

@@ -26,9 +26,14 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     private static final Logger logger = LoggerFactory.getLogger(RateLimitInterceptor.class);
 
     // Requests per 60-second window.
-    private static final int LIMIT_AUTH = 10;
+    // Credential endpoints are brute-forceable and keyed by IP, so the cap is per IP (a whole class
+    // behind one school NAT must still be able to log in); /me and logout-all are token-bound and
+    // fall in the general tier. The general cap leaves room for an SPA firing several calls per page.
+    private static final int LIMIT_AUTH = 20;
     private static final int LIMIT_EXTRACTION = 5;
-    private static final int LIMIT_GENERAL = 60;
+    // Endpoints that start paid AI work (re-marking, handwriting-to-text). Per user, fail closed.
+    private static final int LIMIT_AI = 20;
+    private static final int LIMIT_GENERAL = 240;
 
     @Autowired
     private RedisRateLimiter rateLimiter;
@@ -52,9 +57,13 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         // SEC-5: sensitive tiers fail CLOSED on a Redis outage (no brute-force / cost-abuse
         // window); the general tier fails OPEN so a cache blip doesn't take the app down.
         boolean failOpen;
-        if (uri.startsWith("/api/auth")) {
+        if (isCredentialEndpoint(uri)) {
             tier = "auth";
             limit = LIMIT_AUTH;
+            failOpen = false;
+        } else if (isAiTriggerEndpoint(uri)) {
+            tier = "ai";
+            limit = LIMIT_AI;
             failOpen = false;
         } else if (uri.contains("/extract")) {
             tier = "extraction";
@@ -79,6 +88,16 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
         logger.warn("Rate limit exceeded for {} on {}", caller, uri);
         return false;
+    }
+
+    private static boolean isAiTriggerEndpoint(String uri) {
+        return uri.endsWith("/ai-mark") || uri.endsWith("/retry-analysis") || uri.endsWith("/answers/image")
+                || uri.endsWith("/submit");
+    }
+
+    private static boolean isCredentialEndpoint(String uri) {
+        return uri.equals("/api/auth/login") || uri.equals("/api/auth/register")
+                || uri.equals("/api/auth/forgot-password") || uri.equals("/api/auth/reset-password");
     }
 
     private String resolveCaller(HttpServletRequest request) {

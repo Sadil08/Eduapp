@@ -111,7 +111,7 @@ public class PaperController {
      * Handles GET request to retrieve a specific paper by ID (Admin only).
      */
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT', 'SCHOOL_STUDENT')")
     public ResponseEntity<PaperSummaryDto> getPaperById(@PathVariable Long id) {
         logger.info("Received request to get paper with ID: {}", id);
         Optional<Paper> paper = paperService.findById(id);
@@ -153,7 +153,17 @@ public class PaperController {
         }
         
         try {
-            PaperAttemptDto dto = paperService.getPaperAttempt(id, userId, bundleId, customBundleId, forceNew);
+            PaperAttemptDto dto;
+            try {
+                dto = paperService.getPaperAttempt(id, userId, bundleId, customBundleId, forceNew);
+            } catch (org.springframework.dao.DataIntegrityViolationException e) {
+                if (forceNew) {
+                    throw e; // a deliberate new attempt that collided: let the 409 handler answer
+                }
+                // Two simultaneous starts (double click / reload): the DB allows one IN_PROGRESS attempt,
+                // so resume the one that won instead of failing.
+                dto = paperService.getPaperAttempt(id, userId, bundleId, customBundleId, false);
+            }
             return ResponseEntity.ok(dto);
         } catch (SecurityException e) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();

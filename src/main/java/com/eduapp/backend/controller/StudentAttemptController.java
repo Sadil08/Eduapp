@@ -40,7 +40,14 @@ public class StudentAttemptController {
     @PostMapping("/start")
     public ResponseEntity<SchoolAttemptDto> start(@AuthenticationPrincipal UserDetails principal,
             @Valid @RequestBody Map<String, Long> body) {
-        SchoolPaperAttempt attempt = attemptService.start(currentUserId(principal), body.get("paperId"));
+        Long studentId = currentUserId(principal);
+        SchoolPaperAttempt attempt;
+        try {
+            attempt = attemptService.start(studentId, body.get("paperId"));
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            // Simultaneous starts (double click / reload): resume the attempt that won the race.
+            attempt = attemptService.start(studentId, body.get("paperId"));
+        }
         return ResponseEntity.ok(SchoolAttemptDto.from(attempt));
     }
 

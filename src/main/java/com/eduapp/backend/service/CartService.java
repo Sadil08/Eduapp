@@ -21,9 +21,13 @@ public class CartService {
     private final CartRepository cartRepository;
     private final com.eduapp.backend.repository.UserRepository userRepository;
 
-    public CartService(CartRepository cartRepository, com.eduapp.backend.repository.UserRepository userRepository) {
+    private final com.eduapp.backend.repository.StudentBundleAccessRepository accessRepository;
+
+    public CartService(CartRepository cartRepository, com.eduapp.backend.repository.UserRepository userRepository,
+            com.eduapp.backend.repository.StudentBundleAccessRepository accessRepository) {
         this.cartRepository = cartRepository;
         this.userRepository = userRepository;
+        this.accessRepository = accessRepository;
     }
 
     // N-SC2-A: scoped to a single user (was an unbounded all-users findAll() exposed over HTTP).
@@ -70,25 +74,12 @@ public class CartService {
     public Cart getOrCreateCart(Long userId) {
         List<Cart> carts = cartRepository.findByUserId(userId);
         if (carts.isEmpty()) {
-            com.eduapp.backend.model.User user = userRepository.findById(userId)
-                    .orElseThrow(() -> new RuntimeException("User not found: " + userId));
-            return cartRepository.save(new Cart(user));
-        }
-
-        // Return first, delete others if duplicates exist
-        if (carts.size() > 1) {
-            logger.warn("Found {} duplicate carts for user {}. Cleaning up...", carts.size(), userId);
-            Cart primary = carts.get(0);
-            for (int i = 1; i < carts.size(); i++) {
-                try {
-                    cartRepository.delete(carts.get(i));
-                } catch (Exception e) {
-                    logger.error("Failed to delete duplicate cart: " + carts.get(i).getId(), e);
-                }
+            if (!userRepository.existsById(userId)) {
+                throw new RuntimeException("User not found: " + userId);
             }
-            return primary;
+            cartRepository.insertIfAbsent(userId);
+            carts = cartRepository.findByUserId(userId);
         }
-
         return carts.get(0);
     }
 
@@ -129,6 +120,9 @@ public class CartService {
         Cart cart = getOrCreateCart(userId);
         com.eduapp.backend.model.PaperBundle bundle = bundleRepo.findById(bundleId)
                 .orElseThrow(() -> new RuntimeException("Bundle not found"));
+        if (accessRepository.existsByStudentIdAndBundleId(userId, bundleId)) {
+            throw new com.eduapp.backend.exception.BadRequestException("You already own this bundle");
+        }
 
         // Avoid duplicates
         if (cart.getBundles().stream().noneMatch(b -> b.getId().equals(bundleId))) {

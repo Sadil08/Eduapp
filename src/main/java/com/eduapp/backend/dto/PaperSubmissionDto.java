@@ -28,6 +28,7 @@ public class PaperSubmissionDto {
     public static class StudentAnswerSubmissionDto {
         private Long questionId;
         private Long selectedOptionId;
+        @jakarta.validation.constraints.Size(max = 8000, message = "Answer is too long (max 8000 characters)")
         private String answerText;
 
         public StudentAnswerSubmissionDto() {

@@ -65,6 +65,11 @@ public class SupabaseStorageConfig {
     public S3Presigner supabaseS3Presigner() {
         return S3Presigner.builder()
                 .endpointOverride(URI.create(endpoint))
+                // Path-style, like the S3Client above: virtual-host style produced
+                // <bucket>.<project>.storage.supabase.co URLs with no valid TLS certificate, so question
+                // images failed to load in the browser (ERR_SSL_VERSION_OR_CIPHER_MISMATCH).
+                .serviceConfiguration(software.amazon.awssdk.services.s3.S3Configuration.builder()
+                        .pathStyleAccessEnabled(true).build())
                 .credentialsProvider(StaticCredentialsProvider.create(
                         AwsBasicCredentials.create(accessKey, secretKey)))
                 .region(Region.of("auto"))

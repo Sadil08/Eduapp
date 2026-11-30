@@ -33,7 +33,7 @@ public class ReviewController {
      * Submit a review (STUDENT role required)
      */
     @PostMapping
-    @PreAuthorize("hasRole('STUDENT')")
+    @PreAuthorize("hasAnyRole('STUDENT','SCHOOL_STUDENT')")
     public ResponseEntity<ReviewDto> submitReview(
             @Valid @RequestBody ReviewSubmissionDto dto,
             @RequestHeader("Authorization") String authHeader) {
@@ -60,7 +60,7 @@ public class ReviewController {
      * Get user's own reviews
      */
     @GetMapping("/my")
-    @PreAuthorize("hasRole('STUDENT')")
+    @PreAuthorize("hasAnyRole('STUDENT','SCHOOL_STUDENT')")
     public ResponseEntity<List<ReviewDto>> getMyReviews(
             @RequestHeader("Authorization") String authHeader) {
 

@@ -97,6 +97,9 @@ public class SecurityConfig {
                         // legacy public-redirect FileController was deleted.
                         .requestMatchers(HttpMethod.GET, "/api/paper-bundles").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/paper-bundles/**").permitAll()
+                        // Public storefront: approved community bundles and their per-paper price.
+                        .requestMatchers(HttpMethod.GET, "/api/custom-bundles/public").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/custom-bundles/price-per-paper").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/subjects/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/lessons/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/reviews/public").permitAll()

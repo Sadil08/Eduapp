@@ -84,7 +84,9 @@ class AttemptAuthzIT extends AbstractIntegrationTest {
     void nonOwner_cannotDeleteAttempt() {
         ResponseEntity<String> resp = rest.exchange("/api/student-paper-attempts/" + attemptOfA.getId(),
                 HttpMethod.DELETE, new HttpEntity<>(auth(userB)), String.class);
-        assertThat(resp.getStatusCode().value()).isEqualTo(404);
+        // Deleting an attempt is ADMIN-only (students could otherwise reset the attempt cap), so any
+        // non-admin, owner or not, is refused with 403.
+        assertThat(resp.getStatusCode().value()).isEqualTo(403);
         assertThat(attemptRepository.existsById(attemptOfA.getId())).isTrue(); // not deleted
     }
 

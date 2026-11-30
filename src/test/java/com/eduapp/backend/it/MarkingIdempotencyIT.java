@@ -18,8 +18,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * NFR-IDEM-1 + NFR-PARTIAL-1 at the DB level. Marking persistence must be idempotent (repeated
  * dispatch → exactly one analysis row, never a NonUniqueResult), set the completion flag, compute
- * the weighted score, and REJECT a partial model response (rolling back) rather than silently
- * under-counting.
+ * the weighted score, and keep the valid part of a partial model response (checkpoint) without finishing
+ * or under-counting the attempt.
  */
 class MarkingIdempotencyIT extends AbstractIntegrationTest {
 
@@ -92,20 +92,31 @@ class MarkingIdempotencyIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void persistMarking_rejectsPartialCoverage_andRollsBack() {
+    void persistMarking_partialResult_checkpointsGoodMarks_doesNotFinish_andResumes() {
         Fixture f = fixture();
 
-        // Result covers only q1 → incomplete coverage must throw (retryable), not under-count.
+        // Result covers only q1: its mark is checkpointed, but the attempt must NOT be finished or under-counted.
         Map<Long, MarkingResult.QuestionMark> partial = new LinkedHashMap<>();
         partial.put(f.q1(), new MarkingResult.QuestionMark(f.q1(), 9, "fb"));
-        MarkingResult result = new MarkingResult(partial, "overall", 9);
+        persistence.persistMarking(f.attemptId(), new MarkingResult(partial, "overall", 9));
 
-        assertThatThrownBy(() -> persistence.persistMarking(f.attemptId(), result))
-                .isInstanceOf(IllegalStateException.class);
-
-        // No analysis row and the answer marks were rolled back (not silently persisted).
         assertThat(analysisRepository.findByAttemptId(f.attemptId())).isEmpty();
+        assertThat(attemptRepository.findById(f.attemptId()).orElseThrow().getAnalysisCompleted()).isNotEqualTo(true);
         assertThat(studentAnswerRepository.findByAttemptId(f.attemptId()))
-                .allSatisfy(a -> assertThat(a.getMarksAwarded()).isNull());
+                .filteredOn(a -> a.getAiFeedback() != null).hasSize(1);
+        assertThat(persistence.unmarkedCount(f.attemptId())).isEqualTo(1);
+
+        // A resumed run's prompt contains ONLY the still-unmarked question (no tokens re-spent on q1).
+        String prompt = persistence.buildPromptForAttempt(f.attemptId(), 10);
+        assertThat(prompt).contains("Question ID: " + f.q2()).doesNotContain("Question ID: " + f.q1());
+
+        // Supplying the rest completes the attempt; the checkpointed q1 mark is never overwritten.
+        Map<Long, MarkingResult.QuestionMark> rest = new LinkedHashMap<>();
+        rest.put(f.q1(), new MarkingResult.QuestionMark(f.q1(), 1, "should be ignored"));
+        rest.put(f.q2(), new MarkingResult.QuestionMark(f.q2(), 4, "fb2"));
+        persistence.persistMarking(f.attemptId(), new MarkingResult(rest, "overall", 13));
+        assertThat(analysisRepository.findByAttemptId(f.attemptId())).isPresent();
+        assertThat(studentAnswerRepository.findByAttemptId(f.attemptId()))
+                .anySatisfy(a -> assertThat(a.getMarksAwarded()).isEqualTo(9));
     }
 }

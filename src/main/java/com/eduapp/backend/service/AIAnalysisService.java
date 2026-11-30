@@ -51,6 +51,23 @@ public class AIAnalysisService {
     @Value("${gcp.location:asia-south1}")
     private String gcpLocation;
 
+    // Test/dev only: points marking at a stand-in for Vertex AI (e.g. a local fake) instead of
+    // https://<location>-aiplatform.googleapis.com. Empty (the default) means the real Vertex endpoint.
+    @Value("${gemini.base-url:}")
+    private String geminiBaseUrl;
+
+    @Value("${marking.max-output-tokens:8192}")
+    private int maxOutputTokens;
+
+    @Value("${marking.batch-size:10}")
+    private int batchSize;
+
+    @Value("${marking.transient-retries:2}")
+    private int transientRetries;
+
+    @Value("${marking.retry-backoff-ms:1500}")
+    private long retryBackoffMs;
+
     @Value("${gcp.credentials-path:}")
     private String gcpCredentialsPath;
 
@@ -80,20 +97,38 @@ public class AIAnalysisService {
         Long attemptId = attempt.getId();
         logger.info("Starting AI analysis for attempt ID: {}", attemptId);
         try {
-            // 1) short read txn — render the prompt while associations are attached
-            String prompt = persistence.buildPromptForAttempt(attemptId);
-
-            // 2) slow external call — OUTSIDE any DB transaction, guarded by bulkhead + breaker
-            String json = aiCallGuard.execute(() -> callGeminiApi(prompt));
-
-            // 3) defensive parse (no DB)
-            json = sanitizeControlCharacters(json);
-            json = sanitizeJsonForLatex(json);
-            MarkingResult result = parseMarkingResult(json, objectMapper);
-
-            // 4) short write txn — upsert results (throws on partial coverage → retried)
-            persistence.persistMarking(attemptId, result);
-
+            // Checkpointed marking: each batch is persisted as soon as it returns, so a failure part-way
+            // (or a restart) resumes with ONLY the still-unmarked questions — no tokens are re-spent on
+            // work already done. Batches are bounded so one huge paper cannot become one huge call.
+            int guard = 0;
+            while (guard++ < 50) {
+                // 1) short read txn — render the prompt for the next unmarked batch (null when none left)
+                String prompt = persistence.buildPromptForAttempt(attemptId, Math.max(1, batchSize));
+                if (prompt == null) {
+                    break;
+                }
+                // 2) slow external call — OUTSIDE any DB transaction, guarded + retried on transient faults
+                MarkingResult result = markPrompt(prompt);
+                // 3) short write txn — save whatever valid marks came back (checkpoint)
+                int before = persistence.unmarkedCount(attemptId);
+                int remaining = persistence.persistBatch(attemptId, result);
+                if (remaining >= before) {
+                    // The model returned nothing usable for this batch: stop instead of looping/spending.
+                    throw new IllegalStateException("AI returned no usable marks for the remaining questions — will retry");
+                }
+            }
+            int left = persistence.unmarkedCount(attemptId);
+            if (left > 0) {
+                throw new IllegalStateException(left + " question(s) still unmarked — marking will resume from here");
+            }
+            // 4) overall feedback: tiny follow-up call (marks + short feedback only); failure is not fatal.
+            String overall = null;
+            try {
+                overall = overallFeedback(persistence.buildOverallPrompt(attemptId));
+            } catch (Exception e) {
+                logger.warn("Overall feedback unavailable for attempt {} ({}); using a generated summary", attemptId, e.toString());
+            }
+            persistence.finalizeMarking(attemptId, overall);
             logger.info("AI analysis completed and saved for attempt ID: {}", attemptId);
         } catch (Exception e) {
             logger.error("Error during AI analysis for attempt ID: {}", attemptId, e);
@@ -101,7 +136,53 @@ public class AIAnalysisService {
         }
     }
 
-    private static String toUserFacingError(Exception e) {
+    /** Is this failure worth an immediate in-process retry (provider hiccup) rather than a deferred one? */
+    static boolean isTransient(Throwable e) {
+        return e instanceof org.springframework.web.client.HttpServerErrorException
+                || e instanceof org.springframework.web.client.ResourceAccessException
+                || e instanceof org.springframework.web.client.HttpClientErrorException.TooManyRequests;
+    }
+
+    /** Guarded model call with a short exponential back-off for transient provider faults (5xx / 429 / timeouts). */
+    private String callWithRetry(String prompt) throws Exception {
+        int attempt = 0;
+        while (true) {
+            try {
+                return aiCallGuard.execute(() -> callGeminiApi(prompt));
+            } catch (RuntimeException e) {
+                if (!isTransient(e) || attempt >= transientRetries) {
+                    throw e;
+                }
+                long wait = retryBackoffMs * (1L << attempt) + (long) (Math.random() * 250);
+                logger.warn("Transient AI failure ({}); retry {}/{} in {}ms", e.getClass().getSimpleName(),
+                        attempt + 1, transientRetries, wait);
+                attempt++;
+                Thread.sleep(wait);
+            }
+        }
+    }
+
+    /**
+     * Runs one marking prompt through the guarded model call and parses the result. Shared by the
+     * school-tier marking path; the caller owns persistence (and must not hold a DB transaction).
+     */
+    MarkingResult markPrompt(String prompt) throws Exception {
+        String json = callWithRetry(prompt);
+        json = sanitizeControlCharacters(json);
+        json = sanitizeJsonForLatex(json);
+        return parseMarkingResult(json, objectMapper);
+    }
+
+    /** Overall-feedback follow-up: returns the sanitised text, or null if the model gave none. */
+    String overallFeedback(String prompt) throws Exception {
+        String json = callWithRetry(prompt);
+        json = sanitizeControlCharacters(json);
+        json = sanitizeJsonForLatex(json);
+        JsonNode node = objectMapper.readTree(json).path("overallFeedback");
+        return node.isTextual() ? AiInputGuard.cleanFeedback(node.asText(), AiInputGuard.MAX_OVERALL_CHARS) : null;
+    }
+
+    static String toUserFacingError(Exception e) {
         if (e instanceof org.springframework.web.client.HttpClientErrorException.TooManyRequests) {
             return "AI Service busy (Rate Limit Exceeded). Please retry in a few moments.";
         }
@@ -181,9 +262,14 @@ public class AIAnalysisService {
             throw new IllegalStateException("AI Analysis failed: GCP Project ID not configured.");
         }
 
-        String url = String.format(
-                "https://%s-aiplatform.googleapis.com/v1/projects/%s/locations/%s/publishers/google/models/%s:generateContent",
-                gcpLocation, gcpProjectId, gcpLocation, model);
+        boolean overridden = geminiBaseUrl != null && !geminiBaseUrl.isBlank();
+        String base = overridden ? geminiBaseUrl.replaceAll("/+$", "")
+                : String.format("https://%s-aiplatform.googleapis.com", gcpLocation);
+        if (overridden) {
+            logger.warn("gemini.base-url is set: marking calls go to {} instead of Vertex AI (test/dev only)", base);
+        }
+        String url = String.format("%s/v1/projects/%s/locations/%s/publishers/google/models/%s:generateContent",
+                base, gcpProjectId, gcpLocation, model);
         logger.info("Calling Vertex AI with model: {} in {}", model, gcpLocation);
 
         Map<String, Object> content = new HashMap<>();
@@ -194,13 +280,22 @@ public class AIAnalysisService {
 
         Map<String, Object> requestBody = new HashMap<>();
         requestBody.put("contents", List.of(content));
+        // Deterministic, JSON-only, bounded output: cuts cost, makes marking reproducible and gives a
+        // runaway/jailbroken response no room to grow (OWASP LLM10).
+        Map<String, Object> generationConfig = new HashMap<>();
+        generationConfig.put("temperature", 0);
+        generationConfig.put("maxOutputTokens", maxOutputTokens);
+        generationConfig.put("responseMimeType", "application/json");
+        requestBody.put("generationConfig", generationConfig);
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        try {
-            headers.setBearerAuth(getAccessToken());
-        } catch (IOException e) {
-            throw new RuntimeException("Failed to obtain Vertex AI access token", e);
+        if (!overridden) {
+            try {
+                headers.setBearerAuth(getAccessToken());
+            } catch (IOException e) {
+                throw new RuntimeException("Failed to obtain Vertex AI access token", e);
+            }
         }
 
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);

@@ -20,7 +20,7 @@ public class User {
     @JsonIgnore // SECURITY: never serialize the BCrypt hash to any HTTP response
     private String password;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false)
     private String username;
 
     @Column(nullable = false)

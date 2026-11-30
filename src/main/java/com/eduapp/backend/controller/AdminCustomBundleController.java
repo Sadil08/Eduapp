@@ -97,6 +97,9 @@ public class AdminCustomBundleController {
 
     // DTOs
     public static class UpdatePriceRequest {
+        @jakarta.validation.constraints.NotNull(message = "Price is required")
+        @jakarta.validation.constraints.DecimalMin(value = "0.01", message = "Price must be greater than 0")
+        @jakarta.validation.constraints.Digits(integer = 6, fraction = 2, message = "Price must have at most 2 decimals")
         private BigDecimal price;
 
         public BigDecimal getPrice() {

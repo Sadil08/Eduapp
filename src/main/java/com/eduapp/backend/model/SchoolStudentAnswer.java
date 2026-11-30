@@ -44,6 +44,10 @@ public class SchoolStudentAnswer {
     @Column(name = "extracted_text", columnDefinition = "TEXT")
     private String extractedText;
 
+    // Checkpoint: set when the AI mark for this answer has been saved; a resumed run skips these.
+    @Column(name = "ai_marked_at")
+    private LocalDateTime aiMarkedAt;
+
     @Column(name = "submitted_at")
     private LocalDateTime submittedAt = LocalDateTime.now();
 
@@ -127,4 +131,6 @@ public class SchoolStudentAnswer {
     public LocalDateTime getSubmittedAt() {
         return submittedAt;
     }
+    public LocalDateTime getAiMarkedAt() { return aiMarkedAt; }
+    public void setAiMarkedAt(LocalDateTime aiMarkedAt) { this.aiMarkedAt = aiMarkedAt; }
 }

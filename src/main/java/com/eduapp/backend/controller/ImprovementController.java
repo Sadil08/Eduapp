@@ -16,7 +16,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/improvements")
-@PreAuthorize("hasRole('STUDENT')")
+@PreAuthorize("hasAnyRole('STUDENT','SCHOOL_STUDENT')")
 public class ImprovementController {
 
     private static final Logger logger = LoggerFactory.getLogger(ImprovementController.class);

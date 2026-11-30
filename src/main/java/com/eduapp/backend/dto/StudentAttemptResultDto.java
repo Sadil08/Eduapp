@@ -14,6 +14,8 @@ public class StudentAttemptResultDto {
     private String status;
     private boolean released;
     private Integer mark;        // effective mark, only when released
+    private String aiMarkingStatus; // PENDING while free-text answers are still being marked
+    private String overallFeedback;  // only when released
     private Integer totalMarks;  // max possible, always present (no leak)
     private List<StudentAnswerResultDto> answers; // per-question, only when released
 
@@ -22,7 +24,12 @@ public class StudentAttemptResultDto {
         d.attemptId = a.getId();
         d.status = a.getStatus().name();
         d.released = released;
-        d.mark = released ? a.getEffectiveMark() : null;
+        // Never show a partial score: until AI marking has finished (or a teacher has set a mark) the total is withheld.
+        boolean markingDone = a.getTeacherOverrideMark() != null || a.getAiMarkingStatus() == null
+                || "COMPLETED".equals(a.getAiMarkingStatus());
+        d.mark = released && markingDone ? a.getEffectiveMark() : null;
+        d.aiMarkingStatus = a.getAiMarkingStatus();
+        d.overallFeedback = released ? a.getAiOverallFeedback() : null;
         return d;
     }
 
@@ -30,6 +37,8 @@ public class StudentAttemptResultDto {
     public String getStatus() { return status; }
     public boolean isReleased() { return released; }
     public Integer getMark() { return mark; }
+    public String getAiMarkingStatus() { return aiMarkingStatus; }
+    public String getOverallFeedback() { return overallFeedback; }
     public Integer getTotalMarks() { return totalMarks; }
     public void setTotalMarks(Integer totalMarks) { this.totalMarks = totalMarks; }
     public List<StudentAnswerResultDto> getAnswers() { return answers; }

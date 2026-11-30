@@ -1,5 +1,6 @@
 package com.eduapp.backend.service;
 
+import com.eduapp.backend.exception.BadRequestException;
 import com.eduapp.backend.dto.McqOptionInput;
 import com.eduapp.backend.dto.SchoolQuestionDto;
 import com.eduapp.backend.dto.StudentQuestionDto;
@@ -80,7 +81,7 @@ public class SchoolPaperService {
 
     private void requireDraft(SchoolPaper paper, String action) {
         if (paper.getStatus() != SchoolPaperStatus.DRAFT) {
-            throw new IllegalStateException("Can only " + action + " while the paper is in DRAFT");
+            throw new BadRequestException("Can only " + action + " while the paper is in DRAFT");
         }
     }
 
@@ -136,7 +137,7 @@ public class SchoolPaperService {
         boolean hasText = text != null && !text.isBlank();
         boolean hasImage = imageUrl != null && !imageUrl.isBlank();
         if (!hasText && !hasImage) {
-            throw new IllegalArgumentException("A question needs either text or an image");
+            throw new BadRequestException("A question needs either text or an image");
         }
         Question q = new Question();
         q.setSchoolPaperId(paper.getId());
@@ -221,15 +222,15 @@ public class SchoolPaperService {
 
     private void validateOptions(List<McqOptionInput> opts) {
         if (opts.size() < MIN_OPTIONS || opts.size() > MAX_OPTIONS) {
-            throw new IllegalArgumentException(
+            throw new BadRequestException(
                     "An MCQ question needs between " + MIN_OPTIONS + " and " + MAX_OPTIONS + " options");
         }
         if (opts.stream().anyMatch(o -> o.getText() == null || o.getText().isBlank())) {
-            throw new IllegalArgumentException("Every option needs text");
+            throw new BadRequestException("Every option needs text");
         }
         long correct = opts.stream().filter(McqOptionInput::isCorrect).count();
         if (correct != 1) {
-            throw new IllegalArgumentException("Exactly one option must be marked correct");
+            throw new BadRequestException("Exactly one option must be marked correct");
         }
     }
 
@@ -255,7 +256,7 @@ public class SchoolPaperService {
         SchoolPaper paper = requireOwnedPaper(paperId);
         requireDraft(paper, "attach images");
         if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("No image provided");
+            throw new BadRequestException("No image provided");
         }
         String hint = "answer".equalsIgnoreCase(docType) ? "answer" : "question";
         try {
@@ -280,11 +281,11 @@ public class SchoolPaperService {
     public SchoolPaper approve(Long paperId) {
         SchoolPaper paper = requireOwnedPaper(paperId);
         if (paper.getStatus() != SchoolPaperStatus.DRAFT) {
-            throw new IllegalStateException("Only a DRAFT paper can be approved");
+            throw new BadRequestException("Only a DRAFT paper can be approved");
         }
         List<Question> questions = questionRepository.findBySchoolPaperId(paperId);
         if (questions.isEmpty()) {
-            throw new IllegalStateException("Cannot approve a paper with no questions");
+            throw new BadRequestException("Cannot approve a paper with no questions");
         }
         // Every MCQ question must have a valid, answerable option set before the paper goes live.
         Map<Long, List<QuestionOption>> byQ = optionsByQuestion(questions);
@@ -293,7 +294,7 @@ public class SchoolPaperService {
                 List<QuestionOption> opts = byQ.getOrDefault(q.getId(), List.of());
                 long correct = opts.stream().filter(o -> Boolean.TRUE.equals(o.getIsCorrect())).count();
                 if (opts.size() < MIN_OPTIONS || opts.size() > MAX_OPTIONS || correct != 1) {
-                    throw new IllegalStateException(
+                    throw new BadRequestException(
                             "Each MCQ question must have " + MIN_OPTIONS + "-" + MAX_OPTIONS
                                     + " options with exactly one correct answer");
                 }
@@ -307,9 +308,15 @@ public class SchoolPaperService {
     public SchoolPaper assignToClass(Long paperId, Long classId, java.time.Instant windowStart,
             java.time.Instant windowEnd, Integer timeLimitMinutes) {
         Long schoolId = requireTenant();
+        if (windowStart != null && windowEnd != null && !windowEnd.isAfter(windowStart)) {
+            throw new BadRequestException("Exam window must end after it starts");
+        }
+        if (timeLimitMinutes != null && timeLimitMinutes <= 0) {
+            throw new BadRequestException("Time limit must be a positive number of minutes");
+        }
         SchoolPaper paper = requireOwnedPaper(paperId);
         if (paper.getStatus() != SchoolPaperStatus.APPROVED && paper.getStatus() != SchoolPaperStatus.ASSIGNED) {
-            throw new IllegalStateException("Only an APPROVED paper can be assigned");
+            throw new BadRequestException("Only an APPROVED paper can be assigned");
         }
         // Class must belong to the same tenant.
         classRepository.findByIdAndSchoolId(classId, schoolId)

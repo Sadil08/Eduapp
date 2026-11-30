@@ -11,6 +11,8 @@ public class SchoolClassDto {
     private Long schoolId;
     private Long teacherId;
     private Set<Long> teacherIds; // BT-4.1: all teachers of the class
+    @jakarta.validation.constraints.NotBlank(message = "Class name is required")
+    @jakarta.validation.constraints.Size(max = 100, message = "Class name must be at most 100 characters")
     private String name;
     private String subject;
     private String yearGroup;

@@ -348,7 +348,7 @@ public class SchoolAttemptService {
         dto.setTotalMarks(questions.stream().mapToInt(q -> q.getMarks() != null ? q.getMarks() : 0).sum());
 
         boolean markingDone = attempt.getTeacherOverrideMark() != null || attempt.getAiMarkingStatus() == null
-                || SchoolMarkingPersistenceService.COMPLETED.equals(attempt.getAiMarkingStatus());
+                || (SchoolMarkingPersistenceService.COMPLETED.equals(attempt.getAiMarkingStatus()) && !attempt.isAiFlagged());
         if (!released || !markingDone) {
             return dto; // withhold the breakdown (and marking scheme) until released AND fully marked (no partial scores)
         }

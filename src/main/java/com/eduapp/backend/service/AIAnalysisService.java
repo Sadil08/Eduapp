@@ -203,6 +203,23 @@ public class AIAnalysisService {
     }
 
     /**
+     * Real models often return ids and marks as JSON strings ("412", "2") or decimals (1.5). Accept a
+     * number, or a string holding one; anything else is null (entry dropped, question stays unmarked).
+     */
+    static Long lenientLong(JsonNode n) {
+        if (n == null || n.isMissingNode() || n.isNull()) return null;
+        if (n.isNumber()) return n.canConvertToLong() ? Long.valueOf(n.asLong()) : null;
+        if (n.isTextual()) {
+            try {
+                return new java.math.BigDecimal(n.asText().trim()).longValue();
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /**
      * NFR-PARTIAL-1: parse the (already sanitized) marking JSON defensively. Only entries with a
      * valid numeric {@code questionId} AND {@code marksAwarded} are retained; malformed entries are
      * dropped (logged) so {@code persistMarking} detects incomplete coverage and retries instead of
@@ -217,12 +234,14 @@ public class AIAnalysisService {
             for (JsonNode q : questions) {
                 JsonNode idNode = q.path("questionId");
                 JsonNode marksNode = q.path("marksAwarded");
-                if (!idNode.canConvertToLong() || !marksNode.canConvertToInt()) {
+                Long qIdBoxed = lenientLong(idNode);
+                Long marksBoxed = lenientLong(marksNode);
+                if (qIdBoxed == null || marksBoxed == null || marksBoxed > Integer.MAX_VALUE) {
                     logger.warn("Skipping malformed marking entry (questionId/marksAwarded missing or non-numeric): {}", q);
                     continue;
                 }
-                long qId = idNode.asLong();
-                int rawMarks = marksNode.asInt();
+                long qId = qIdBoxed;
+                int rawMarks = marksBoxed.intValue();
                 String feedback = q.path("feedback").asText("");
                 byQuestion.put(qId, new MarkingResult.QuestionMark(qId, rawMarks, feedback));
             }

@@ -91,7 +91,12 @@ public class SchoolMarkingPersistenceService {
     public String buildPrompt(Long attemptId, Long schoolId, int batchSize) {
         SchoolPaperAttempt a = attempt(attemptId, schoolId);
         Map<Long, SchoolStudentAnswer> byQ = answersByQuestion(attemptId);
-        List<Question> todo = unmarkedQuestions(a, byQ).stream().limit(batchSize).toList();
+        List<Question> unmarked = unmarkedQuestions(a, byQ);
+        // Blast-radius control: if any remaining answer reads like an instruction to the marker, mark ONE question
+        // per call so the injected text cannot influence the marks of its neighbours (seen against a real model).
+        boolean hostile = unmarked.stream().anyMatch(q -> byQ.get(q.getId()) != null
+                && AiInputGuard.looksLikeInjection(byQ.get(q.getId()).getAnswerText()));
+        List<Question> todo = unmarked.stream().limit(hostile ? 1 : batchSize).toList();
         if (todo.isEmpty()) {
             return null;
         }
@@ -193,6 +198,9 @@ public class SchoolMarkingPersistenceService {
         }
         a.setAiMarkingStatus(PENDING);
         a.setAiMarkingError(null);
+        // Stamp the request time now (not only when the async worker claims it) so the retry cooldown and the
+        // daily budget see this run immediately and a second click in the same instant cannot slip through.
+        a.setAiMarkingLastAt(LocalDateTime.now(java.time.ZoneOffset.UTC));
         attemptRepository.save(a);
     }
 

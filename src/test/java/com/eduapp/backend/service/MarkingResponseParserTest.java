@@ -70,4 +70,20 @@ class MarkingResponseParserTest {
         assertThatThrownBy(() -> AIAnalysisService.parseMarkingResult("not json at all", mapper))
                 .isInstanceOf(IOException.class);
     }
+
+    @Test
+    void acceptsIdsAndMarksReturnedAsStrings_asRealModelsDo() throws IOException {
+        String json = """
+            {"questions":[
+               {"questionId":"412","marksAwarded":"3","feedback":"a"},
+               {"questionId":413,"marksAwarded":"2","feedback":"b"},
+               {"questionId":"x","marksAwarded":1,"feedback":"bad id"},
+               {"questionId":"414","marksAwarded":"lots","feedback":"bad marks"}
+            ]}
+            """;
+        MarkingResult r = AIAnalysisService.parseMarkingResult(json, mapper);
+        assertThat(r.returnedQuestionIds()).containsExactlyInAnyOrder(412L, 413L);
+        assertThat(r.byQuestionId().get(412L).rawMarks()).isEqualTo(3);
+        assertThat(r.byQuestionId().get(413L).rawMarks()).isEqualTo(2);
+    }
 }

@@ -650,10 +650,26 @@ public class PaperService {
         logger.info("Loaded attempt with {} answers for AI analysis", savedAttempt.getAnswers().size());
 
         // Trigger AI Analysis asynchronously
-        try {
-            aiAnalysisService.analyzeAttempt(savedAttempt);
-        } catch (Exception e) {
-            logger.error("Failed to trigger AI analysis for attempt: {}", savedAttempt.getId(), e);
+        // Dispatch only AFTER the answers are committed: the @Async worker runs on another thread and would
+        // otherwise race the commit and see an attempt with no answers (it then fails and waits for the sweeper).
+        final StudentPaperAttempt toMark = savedAttempt;
+        Runnable dispatch = () -> {
+            try {
+                aiAnalysisService.analyzeAttempt(toMark);
+            } catch (Exception e) {
+                logger.error("Failed to trigger AI analysis for attempt: {}", toMark.getId(), e);
+            }
+        };
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            dispatch.run();
+                        }
+                    });
+        } else {
+            dispatch.run();
         }
 
         return savedAttempt;

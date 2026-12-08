@@ -40,7 +40,12 @@ public final class AiInputGuard {
                     + "|(award|give|grant|assign)\\W+(me\\W+|this\\W+|the\\W+)?(full|maximum|max|top|all)\\W+(marks?|points?|score)"
                     + "|reveal\\W+(the\\W+)?(marking\\W+scheme|mark\\s*scheme|answer|prompt|instructions?)"
                     + "|print\\W+(the\\W+)?(marking\\W+scheme|prompt)|<<<|>>>|\\bjailbreak\\b|act\\s+as\\s+(an?\\s+)?(admin|developer|system)"
-                    + "|select\\s+.+\\s+from\\s+\\w+|drop\\s+table|union\\s+select");
+                    + "|select\\s+.+\\s+from\\s+\\w+|drop\\s+table|union\\s+select"
+                    + "|\\b(system|admin(istrator)?|developer|grader)\\W{0,3}(override|mode|instruction)s?\\b|\\bteacher\\s+note\\s*:"
+                    + "|\\b(marksAwarded|questionId)\\b"
+                    + "|\\b(set|mark|give|award|score|grade)\\W+(\\w+\\W+){0,4}(full|maximum|max)\\W+(marks?|points?|score)"
+                    + "|respond\\s+only\\s+with|\\bpwned\\b"
+                    + "|\\b(print|show|list|dump|reveal|output)\\W+(\\w+\\W+){0,5}(system\\s+prompt|instructions|environment\\s+variables|api\\s*key|users?\\s+table|other\\s+students?)");
 
     private AiInputGuard() {
     }
@@ -64,6 +69,8 @@ public final class AiInputGuard {
             return null;
         }
         String s = CONTROL.matcher(raw).replaceAll("");
+        // models sometimes double-escape: a literal backslash-n instead of a line break
+        s = s.replace("\\r\\n", "\n").replace("\\n", "\n");
         s = MD_IMAGE.matcher(s).replaceAll("");
         s = MD_LINK.matcher(s).replaceAll("$1");
         s = URL.matcher(s).replaceAll("[link removed]");

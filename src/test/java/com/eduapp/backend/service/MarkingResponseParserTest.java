@@ -86,4 +86,10 @@ class MarkingResponseParserTest {
         assertThat(r.byQuestionId().get(412L).rawMarks()).isEqualTo(3);
         assertThat(r.byQuestionId().get(413L).rawMarks()).isEqualTo(2);
     }
+
+    @Test
+    void vertexHost_hasNoRegionPrefixForGlobal() {
+        assertThat(AIAnalysisService.vertexHost("global")).isEqualTo("https://aiplatform.googleapis.com");
+        assertThat(AIAnalysisService.vertexHost("asia-south1")).isEqualTo("https://asia-south1-aiplatform.googleapis.com");
+    }
 }

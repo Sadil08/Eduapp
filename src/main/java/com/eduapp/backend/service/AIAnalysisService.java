@@ -271,6 +271,12 @@ public class AIAnalysisService {
         return credentials.getAccessToken().getTokenValue();
     }
 
+    /** The "global" location has no region prefix in its host name. */
+    static String vertexHost(String location) {
+        return "global".equals(location) ? "https://aiplatform.googleapis.com"
+                : String.format("https://%s-aiplatform.googleapis.com", location);
+    }
+
     /**
      * Calls Vertex AI. Runs under {@link AiCallGuard} (see {@link #analyzeAttempt}). Wraps checked
      * exceptions in a RuntimeException so the guard's failure accounting (and the breaker) sees them.
@@ -283,7 +289,7 @@ public class AIAnalysisService {
 
         boolean overridden = geminiBaseUrl != null && !geminiBaseUrl.isBlank();
         String base = overridden ? geminiBaseUrl.replaceAll("/+$", "")
-                : String.format("https://%s-aiplatform.googleapis.com", gcpLocation);
+                : vertexHost(gcpLocation);
         if (overridden) {
             logger.warn("gemini.base-url is set: marking calls go to {} instead of Vertex AI (test/dev only)", base);
         }
@@ -332,13 +338,25 @@ public class AIAnalysisService {
                 JsonNode usage = rootNode.get("usageMetadata");
                 int promptTokens = usage.has("promptTokenCount") ? usage.get("promptTokenCount").asInt() : 0;
                 int candidateTokens = usage.has("candidatesTokenCount") ? usage.get("candidatesTokenCount").asInt() : 0;
-                logger.info("[TOKEN USAGE] AI Analysis | Prompt: {} | Response: {} | Total: {} tokens",
-                        promptTokens, candidateTokens, promptTokens + candidateTokens);
+                int thoughtTokens = usage.path("thoughtsTokenCount").asInt(0); // billed as output
+                logger.info("[TOKEN USAGE] AI Analysis | Prompt: {} | Response: {} | Thinking: {} | Total: {} tokens",
+                        promptTokens, candidateTokens, thoughtTokens, promptTokens + candidateTokens + thoughtTokens);
             }
 
-            String aiResponse = rootNode.path("candidates").get(0).path("content").path("parts").get(0)
-                    .path("text").asText();
-            if (aiResponse != null) {
+            JsonNode candidate = rootNode.path("candidates").path(0);
+            String finishReason = candidate.path("finishReason").asText("");
+            if (!finishReason.isEmpty() && !"STOP".equals(finishReason)) {
+                logger.warn("Vertex AI finished early: {} (maxOutputTokens={})", finishReason, maxOutputTokens);
+            }
+            // The answer may arrive in several parts; skip any "thought" parts.
+            StringBuilder text = new StringBuilder();
+            for (JsonNode replyPart : candidate.path("content").path("parts")) {
+                if (!replyPart.path("thought").asBoolean(false)) {
+                    text.append(replyPart.path("text").asText(""));
+                }
+            }
+            String aiResponse = text.toString();
+            if (!aiResponse.isEmpty()) {
                 aiResponse = aiResponse.trim();
                 if (aiResponse.startsWith("```json")) {
                     aiResponse = aiResponse.substring(7);

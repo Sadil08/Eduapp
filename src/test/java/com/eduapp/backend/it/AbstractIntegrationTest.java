@@ -39,7 +39,7 @@ public abstract class AbstractIntegrationTest {
                 () -> creds("SPRING_DATASOURCE_PASSWORD", dotEnv, "postgres"));
     }
 
-    private static String creds(String key, Map<String, String> dotEnv, String dflt) {
+    static String creds(String key, Map<String, String> dotEnv, String dflt) {
         String fromEnv = System.getenv(key);
         if (fromEnv != null && !fromEnv.isBlank()) {
             return fromEnv;
@@ -47,7 +47,7 @@ public abstract class AbstractIntegrationTest {
         return dotEnv.getOrDefault(key, dflt);
     }
 
-    private static Map<String, String> readDotEnv() {
+    static Map<String, String> readDotEnv() {
         Map<String, String> map = new HashMap<>();
         Path env = Paths.get(".env");
         if (!Files.exists(env)) {

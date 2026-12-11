@@ -28,6 +28,8 @@ public interface PaperMapper {
 
     // New methods for Summary and Detail DTOs
     @Named("toSummaryDto")
+    @Mapping(target = "pastPaper", expression = "java(entity.getBundles().stream().anyMatch(b -> Boolean.TRUE.equals(b.getIsPastPaper())))")
+    @Mapping(target = "examTypes", expression = "java(entity.getBundles().stream().filter(b -> b.getExamType() != null).map(b -> b.getExamType().getName()).distinct().collect(java.util.stream.Collectors.toList()))")
     @Mapping(target = "bundleIds", expression = "java(entity.getBundles().stream().map(b -> b.getId()).collect(java.util.stream.Collectors.toList()))")
     @Mapping(source = "subject.id", target = "subjectId")
     @Mapping(source = "subject.name", target = "subjectName")

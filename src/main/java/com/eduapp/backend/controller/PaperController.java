@@ -96,6 +96,8 @@ public class PaperController {
     @GetMapping("/search")
     public ResponseEntity<org.springframework.data.domain.Page<PaperSummaryDto>> searchPapers(
             @RequestParam(name = "q", defaultValue = "") String query,
+            @RequestParam(required = false) com.eduapp.backend.model.PaperType type,
+            @RequestParam(defaultValue = "false") boolean pastPaper,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
@@ -103,7 +105,7 @@ public class PaperController {
                 Math.max(page, 0), safeSize,
                 org.springframework.data.domain.Sort.by("name").ascending());
         org.springframework.data.domain.Page<PaperSummaryDto> result =
-                paperService.search(query, pageable).map(paperMapper::toSummaryDto);
+                paperService.searchForPicker(query, type, pastPaper, pageable).map(paperMapper::toSummaryDto);
         return ResponseEntity.ok(result);
     }
 

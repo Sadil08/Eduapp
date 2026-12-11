@@ -14,6 +14,9 @@ public class PaperSummaryDto {
     private Integer maxFreeAttempts;
     private Integer totalMarks;
     private String videoUrl;
+    /** True when the paper belongs to at least one past-paper bundle. */
+    private boolean pastPaper;
+    private List<String> examTypes;
 
     public PaperSummaryDto() {
     }
@@ -107,5 +110,21 @@ public class PaperSummaryDto {
 
     public void setVideoUrl(String videoUrl) {
         this.videoUrl = videoUrl;
+    }
+
+    public boolean isPastPaper() {
+        return pastPaper;
+    }
+
+    public void setPastPaper(boolean pastPaper) {
+        this.pastPaper = pastPaper;
+    }
+
+    public List<String> getExamTypes() {
+        return examTypes;
+    }
+
+    public void setExamTypes(List<String> examTypes) {
+        this.examTypes = examTypes;
     }
 }

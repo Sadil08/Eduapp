@@ -125,6 +125,12 @@ public class PaperService {
         return paperRepository.findByNameContainingIgnoreCase(q, pageable);
     }
 
+    public org.springframework.data.domain.Page<Paper> searchForPicker(String query,
+            com.eduapp.backend.model.PaperType type, boolean pastOnly, org.springframework.data.domain.Pageable pageable) {
+        String q = query == null ? "" : query.trim();
+        return paperRepository.searchForPicker(q, type, pastOnly, pageable);
+    }
+
     /**
      * Retrieves a paper by its ID.
      * 

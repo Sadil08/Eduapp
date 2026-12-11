@@ -192,6 +192,7 @@ def main():
     for r in fails:
         print(f"FAIL {r['test']}: {r['detail']}")
     psql(f"delete from school_enrolments where school_id in ({s1},{s2})")
+    sys.exit(1 if fails else 0)
 
 
 if __name__ == "__main__":

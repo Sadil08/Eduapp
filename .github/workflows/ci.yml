@@ -9,6 +9,9 @@ on:
   pull_request:
     branches: ["**"]
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -86,3 +89,31 @@ jobs:
           format: cyclonedx-json
           artifact-name: backend-sbom.cyclonedx.json
 
+  image:
+    needs: build-and-test # never build what failed its tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/sadil08/eduapp-backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t app:ci .
+
+      - name: Check the image (empty database, ordinary database user, school API tests)
+        run: scripts/ci/container-test.sh app:ci
+
+      # Only code that reached `development` is published. Production later runs this same image.
+      - name: Publish image to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/development'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "$GITHUB_SHA" development; do
+            docker tag app:ci "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done

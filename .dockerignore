@@ -1,0 +1,4 @@
+# Only what the build needs; keeps .env and keys out of the build.
+*
+!pom.xml
+!src

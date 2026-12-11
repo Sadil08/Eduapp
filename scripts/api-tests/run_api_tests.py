@@ -95,7 +95,8 @@ def psql(sql):
 def reset_limits():
     """Test affordance: clear the rate-limit counters so one section's traffic can't starve the next."""
     try:
-        subprocess.run("redis-cli --scan --pattern 'rl:*' | xargs -r redis-cli del >/dev/null", shell=True, timeout=10)
+        cli = os.environ.get("REDIS_CLI", "redis-cli")  # e.g. "docker exec my-redis redis-cli"
+        subprocess.run(f"{cli} --scan --pattern 'rl:*' | xargs -r {cli} del >/dev/null", shell=True, timeout=10)
     except Exception:
         pass
 

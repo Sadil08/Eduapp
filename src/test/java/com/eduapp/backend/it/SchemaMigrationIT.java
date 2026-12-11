@@ -18,6 +18,7 @@ import org.springframework.test.context.TestPropertySource;
 import java.lang.reflect.Field;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
@@ -98,6 +99,48 @@ class SchemaMigrationIT {
         }
         assertTrue(checked > 0, "found no enum constraints to check - is the lookup broken?");
         assertTrue(missing.isEmpty(), "add a migration that allows: " + missing);
+    }
+
+    /**
+     * The app must connect as an ordinary user: superusers (as in a typical laptop setup) skip row-level
+     * security, which hid a policy that crashed on the empty setting a pooled connection is left with
+     * after a school request.
+     */
+    @Test
+    void tenantPoliciesWorkForAnOrdinaryDatabaseUser() throws SQLException {
+        String role = "eduapp_rls_probe";
+        try (Connection c = jdbc.getDataSource().getConnection(); Statement s = c.createStatement()) {
+            s.execute("DO $$ BEGIN CREATE ROLE " + role + " NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$");
+            s.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public TO " + role);
+            c.setAutoCommit(false);
+            try {
+                s.execute("insert into schools(id, name, plan_tier, status, created_at) values "
+                        + "(901, 'rls-a', 'PILOT', 'ACTIVE', now()), (902, 'rls-b', 'PILOT', 'ACTIVE', now())");
+                s.execute("insert into school_classes(name, class_code, school_id, created_at) values "
+                        + "('a', 'RLSA', 901, now()), ('b', 'RLSB', 902, now())");
+                s.execute("SET LOCAL ROLE " + role);
+
+                s.execute("select set_config('app.current_school_id', '901', true)");
+                assertEquals(1, one(s, "select count(*) from school_classes"), "a school sees only its own rows");
+
+                s.execute("select set_config('app.current_school_id', '', true)");
+                for (String table : List.of("school_classes", "school_papers", "school_enrolments",
+                        "school_invites", "school_paper_attempts")) {
+                    one(s, "select count(*) from " + table + " where school_id = 901"); // must not throw
+                }
+                assertEquals(2, one(s, "select count(*) from school_classes"), "no tenant set means no filter");
+            } finally {
+                c.rollback();
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    private static int one(Statement s, String sql) throws SQLException {
+        try (ResultSet r = s.executeQuery(sql)) {
+            r.next();
+            return r.getInt(1);
+        }
     }
 
     private int count(String sql) {

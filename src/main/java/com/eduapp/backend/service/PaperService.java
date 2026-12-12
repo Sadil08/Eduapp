@@ -641,6 +641,9 @@ public class PaperService {
                 answer.setMarksAwarded(0); 
             }
 
+            // Multiple-choice answers are marked straight from the answer key; only essays go to the AI.
+            McqMarker.markIfObjective(answer);
+
             // MARK AS FINAL SUBMISSION (NOT DRAFT)
             answer.setIsDraft(false);
 
